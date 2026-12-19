@@ -1,0 +1,81 @@
+name: Make clips
+
+on:
+  workflow_dispatch:
+    inputs:
+      vod_url:
+        description: "VOD link (Twitch or YouTube)"
+        required: true
+        default: "https://www.twitch.tv/videos/2928889524"
+      start:
+        description: "Section start (HH:MM:SS)"
+        required: true
+        default: "00:30:00"
+      end:
+        description: "Section end (HH:MM:SS), keep sections 30-45 min"
+        required: true
+        default: "01:00:00"
+      max_clips:
+        description: "How many clips to auto-pick"
+        required: true
+        default: "5"
+      picks:
+        description: 'Optional hand picks, JSON: [{"start":"00:05:10","end":"00:05:40","hook":"..."}] (times inside the section)'
+        required: false
+        default: ""
+      creator:
+        description: "Creator name for captions"
+        required: true
+        default: "Nogla"
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Cache Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-small-en-v1
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install -r requirements.txt
+
+      - name: Make clips
+        env:
+          VOD_URL: ${{ github.event.inputs.vod_url }}
+          START: ${{ github.event.inputs.start }}
+          END: ${{ github.event.inputs.end }}
+          MAX_CLIPS: ${{ github.event.inputs.max_clips }}
+          CREATOR: ${{ github.event.inputs.creator }}
+          PICKS: ${{ github.event.inputs.picks }}
+        run: |
+          python clip.py \
+            --url "$VOD_URL" \
+            --start "$START" \
+            --end "$END" \
+            --max-clips "$MAX_CLIPS" \
+            --creator "$CREATOR" \
+            --picks "$PICKS" \
+            --out out
+
+      - name: Upload clips
+        uses: actions/upload-artifact@v4
+        with:
+          name: clips-${{ github.run_number }}
+          path: |
+            out/*.mp4
+            out/clips.csv
+            out/transcript.txt
+          retention-days: 14
