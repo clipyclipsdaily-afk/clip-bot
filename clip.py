@@ -145,24 +145,30 @@ def pick_clips(score, segs, max_clips, min_len, max_len, target_len):
     k = max(1, int(target_len))
     kernel = np.ones(k) / k
     smooth = np.convolve(score, kernel, mode="same")
+    # Short window finds the exact climax second inside each hot stretch.
+    short = np.convolve(score, np.ones(3) / 3, mode="same")
     order = np.argsort(-smooth)
     picks = []
     for c in order:
         if len(picks) >= max_clips:
             break
-        start = max(0.0, c - target_len * 0.6)
-        end = min(float(n), start + target_len)
+        lo, hi = max(0, c - k), min(n, c + k)
+        peak = int(lo + np.argmax(short[lo:hi]))
+        # The clip builds up to the climax and ends right after it.
+        end = min(float(n), peak + 2.0)
+        start = max(0.0, end - target_len)
         if any(not (end + 5 < p["start"] or start > p["end"] + 5) for p in picks):
             continue
-        start, end = snap(start, end, segs, min_len, max_len, n)
-        picks.append({"start": start, "end": end, "score": float(smooth[c]),
-                      "hook": ""})
+        start, end = snap(start, end, segs, min_len, max_len, n, peak)
+        picks.append({"start": start, "end": end, "peak": float(peak),
+                      "score": float(smooth[c]), "hook": ""})
     picks.sort(key=lambda p: p["start"])
     return picks
 
 
-def snap(start, end, segs, min_len, max_len, n):
-    """Move cut points to sentence boundaries so lines are not chopped."""
+def snap(start, end, segs, min_len, max_len, n, peak=None):
+    """Move cut points to sentence boundaries so lines are not chopped,
+    without letting the ending drift far past the climax."""
     starts = [s["s"] for s in segs]
     ends = [s["e"] for s in segs]
     if starts:
@@ -170,13 +176,14 @@ def snap(start, end, segs, min_len, max_len, n):
         if before and start - before[-1] < 6:
             start = before[-1]
     if ends:
-        after = [e for e in ends if e >= end - 1.0]
-        if after and after[0] - end < 6:
+        after = [e for e in ends if e >= end - 0.5]
+        limit = 2.5 if peak is not None else 6
+        if after and after[0] - end < limit:
             end = after[0] + 0.3
     if end - start < min_len:
-        end = start + min_len
+        start = max(0.0, end - min_len)
     if end - start > max_len:
-        end = start + max_len
+        start = end - max_len
     return round(max(0.0, start), 2), round(min(float(n), end), 2)
 
 # ---------------------------------------------------------------- 4. render
@@ -225,20 +232,44 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     Path(path).write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
 
 
-def render_clip(src, segs, clip, idx, out_dir, preset):
-    start, end = float(clip["start"]), float(clip["end"])
-    ass = out_dir / f"clip_{idx:02d}.ass"
-    build_ass(segs, start, end, clip.get("hook", ""), ass)
-    out = out_dir / f"clip_{idx:02d}.mp4"
+def render_part(src, segs, start, end, hook, out, preset):
+    ass = out.with_suffix(".ass")
+    build_ass(segs, start, end, hook, ass)
     fc = ("[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
           "scale=270:480,boxblur=10:2,scale=1080:1920,eq=brightness=-0.08[bg];"
           "[0:v]scale=1080:-2[fg];"
-          f"[bg][fg]overlay=(W-w)/2:(H-h)/2-80,ass={ass.as_posix()}[v]")
+          f"[bg][fg]overlay=(W-w)/2:(H-h)/2-80,fps=30,ass={ass.as_posix()}[v]")
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}",
          "-i", str(src), "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
          "-c:v", "libx264", "-preset", preset, "-crf", "21", "-pix_fmt", "yuv420p",
-         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)])
+         "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", str(out)])
     ass.unlink(missing_ok=True)
+    return out
+
+
+def render_clip(src, segs, clip, idx, out_dir, preset, teaser=True):
+    """Render one clip. With a peak and teaser on, the clip opens with a
+    2-second flash of the climax, then plays the build-up into it."""
+    start, end = float(clip["start"]), float(clip["end"])
+    hook = clip.get("hook", "")
+    out = out_dir / f"clip_{idx:02d}.mp4"
+    peak = clip.get("peak")
+    if not (teaser and peak is not None and start + 4 < peak < end + 1):
+        tmp = render_part(src, segs, start, end, hook, out_dir / f"_main_{idx:02d}.mp4", preset)
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp), "-c", "copy",
+             "-movflags", "+faststart", str(out)])
+        tmp.unlink(missing_ok=True)
+        return out
+    t0, t1 = max(0.0, peak - 1.0), peak + 1.0
+    tease = render_part(src, segs, t0, t1, hook or "WAIT FOR IT...",
+                        out_dir / f"_tease_{idx:02d}.mp4", preset)
+    main = render_part(src, segs, start, end, hook, out_dir / f"_main_{idx:02d}.mp4", preset)
+    lst = out_dir / f"_list_{idx:02d}.txt"
+    lst.write_text(f"file '{tease.name}'\nfile '{main.name}'\n")
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+         "-c", "copy", "-movflags", "+faststart", str(out)])
+    for f in (tease, main, lst):
+        f.unlink(missing_ok=True)
     return out
 
 
@@ -262,6 +293,7 @@ def main():
     ap.add_argument("--creator", default="Nogla")
     ap.add_argument("--hashtags", default="#nogla #fortnitecreative #uefn #fortnite #gaming")
     ap.add_argument("--preset", default="veryfast")
+    ap.add_argument("--no-teaser", action="store_true", help="Skip the climax flash at the start")
     ap.add_argument("--out", default="out")
     a = ap.parse_args()
 
@@ -280,6 +312,7 @@ def main():
     if a.picks:
         raw = Path(a.picks).read_text() if a.picks.endswith(".json") else a.picks
         picks = [{"start": hms_to_s(p["start"]), "end": hms_to_s(p["end"]),
+                  "peak": hms_to_s(p.get("peak")),
                   "hook": p.get("hook", ""), "score": None} for p in json.loads(raw)]
     else:
         score = score_seconds(src, segs)
@@ -293,7 +326,7 @@ def main():
     offset = hms_to_s(a.start) or 0.0
     rows = []
     for i, clip in enumerate(picks, 1):
-        out = render_clip(src, segs, clip, i, out_dir, a.preset)
+        out = render_clip(src, segs, clip, i, out_dir, a.preset, not a.no_teaser)
         said = clip_text(segs, clip["start"], clip["end"])
         caption = f"{a.creator} moment \U0001F602 {a.hashtags}"
         rows.append({
@@ -312,6 +345,20 @@ def main():
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["file"])
         w.writeheader()
         w.writerows(rows)
+
+    # Run page summary: clip list plus the transcript, so moments can be
+    # chosen by hand for the next run without downloading anything.
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write("## Clips\n\n| file | VOD start | VOD end | len | transcript |\n|---|---|---|---|---|\n")
+            for r in rows:
+                txt = r["transcript"][:160].replace("|", "/")
+                f.write(f"| {r['file']} | {r['vod_start']} | {r['vod_end']} | {r['length_s']} | {txt} |\n")
+            f.write("\n## Transcript (times inside the section)\n\n```\n")
+            body = (out_dir / "transcript.txt").read_text(encoding="utf-8")
+            f.write(body[:900_000])
+            f.write("\n```\n")
 
     if a.url and not a.source and os.environ.get("KEEP_SOURCE") != "1":
         (out_dir / "source.mp4").unlink(missing_ok=True)
