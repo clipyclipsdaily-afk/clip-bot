@@ -46,20 +46,17 @@ jobs:
           git config user.name "clip-bot"
           git config user.email "clip-bot@users.noreply.github.com"
           DAY="$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}"
-          if git ls-remote --exit-code --heads origin clips >/dev/null 2>&1; then
-            git worktree add ../pub origin/clips
-            cd ../pub && git checkout -B clips
-          else
-            git worktree add --detach ../pub
-            cd ../pub && git checkout --orphan clips && git rm -rf . >/dev/null 2>&1 || true
-          fi
-          rm -rf latest && mkdir -p latest "$DAY"
+          # Full-quality files are big, so the clips branch is rebuilt fresh
+          # each run (only latest/, no history) to keep the repo small.
+          git worktree add --detach ../pub
+          cd ../pub
+          git checkout --orphan clips-new
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p latest
           cp "$GITHUB_WORKSPACE"/out/post/* latest/
-          cp "$GITHUB_WORKSPACE"/out/post/* "$DAY"/
-          ls -d 20*/ 2>/dev/null | sort -r | tail -n +11 | xargs -r rm -rf
           git add -A
-          git commit -m "posts ${DAY}" || echo "nothing to publish"
-          git push origin clips
+          git commit -m "posts ${DAY}"
+          git push -f origin HEAD:clips
 
       - name: Save queue progress
         if: github.event.inputs.only == '' || github.event.inputs.only == null
