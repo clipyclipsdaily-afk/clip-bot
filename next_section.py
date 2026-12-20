@@ -32,7 +32,9 @@ def main():
         s = secs[i]
         out = {"done": "false", "url": s["url"], "start": s["start"], "end": s["end"],
                "creator": s["creator"], "index": str(i),
-               "hashtags": SECTIONS.get("hashtags", "")}
+               "hashtags": SECTIONS.get("campaigns", {}).get(
+                   s.get("campaign") or SECTIONS.get("default_campaign", ""), SECTIONS).get(
+                   "hashtags", SECTIONS.get("hashtags", ""))}
     gh = os.environ.get("GITHUB_OUTPUT")
     lines = "".join(f"{k}={v}\n" for k, v in out.items())
     if gh:
