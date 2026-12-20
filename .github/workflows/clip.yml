@@ -1,32 +1,41 @@
 name: Make clips
 
 on:
+  schedule:
+    - cron: "7 18 * * *"   # every day 18:07 UTC, next section from sections.json
   workflow_dispatch:
     inputs:
       vod_url:
-        description: "VOD link (Twitch or YouTube)"
-        required: true
-        default: "https://www.twitch.tv/videos/2928889524"
+        description: "VOD link (leave empty to use the next queued section)"
+        required: false
+        default: ""
       start:
         description: "Section start (HH:MM:SS)"
-        required: true
-        default: "00:30:00"
+        required: false
+        default: ""
       end:
-        description: "Section end (HH:MM:SS), keep sections 30-45 min"
-        required: true
-        default: "01:00:00"
+        description: "Section end (HH:MM:SS)"
+        required: false
+        default: ""
       max_clips:
         description: "How many clips to auto-pick"
         required: true
-        default: "5"
+        default: "3"
       picks:
-        description: 'Optional hand picks, JSON: [{"start":"00:05:10","end":"00:05:40","hook":"..."}] (times inside the section)'
+        description: 'Optional hand picks, JSON: [{"start":"00:05:10","end":"00:05:40","peak":"00:05:37","hook":"..."}] (times inside the section)'
         required: false
         default: ""
       creator:
-        description: "Creator name for captions"
-        required: true
-        default: "Nogla"
+        description: "Creator name for captions (empty = from queue)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clips
+  cancel-in-progress: false
 
 jobs:
   clip:
@@ -34,6 +43,8 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -52,30 +63,89 @@ jobs:
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           pip install -r requirements.txt
 
-      - name: Make clips
+      - name: Pick section
+        id: sec
         env:
-          VOD_URL: ${{ github.event.inputs.vod_url }}
-          START: ${{ github.event.inputs.start }}
-          END: ${{ github.event.inputs.end }}
-          MAX_CLIPS: ${{ github.event.inputs.max_clips }}
-          CREATOR: ${{ github.event.inputs.creator }}
+          IN_URL: ${{ github.event.inputs.vod_url }}
+          IN_START: ${{ github.event.inputs.start }}
+          IN_END: ${{ github.event.inputs.end }}
+          IN_CREATOR: ${{ github.event.inputs.creator }}
+        run: |
+          if [ -n "$IN_URL" ]; then
+            {
+              echo "done=false"
+              echo "manual=true"
+              echo "url=$IN_URL"
+              echo "start=$IN_START"
+              echo "end=$IN_END"
+              echo "creator=${IN_CREATOR:-Nogla}"
+              echo "hashtags=#fortnitecreative #uefn #fortnite #gaming"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "manual=false" >> "$GITHUB_OUTPUT"
+            python next_section.py
+          fi
+
+      - name: Make clips
+        if: steps.sec.outputs.done == 'false'
+        env:
+          VOD_URL: ${{ steps.sec.outputs.url }}
+          START: ${{ steps.sec.outputs.start }}
+          END: ${{ steps.sec.outputs.end }}
+          CREATOR: ${{ steps.sec.outputs.creator }}
+          HASHTAGS: ${{ steps.sec.outputs.hashtags }}
+          MAX_CLIPS: ${{ github.event.inputs.max_clips || '3' }}
           PICKS: ${{ github.event.inputs.picks }}
         run: |
-          python clip.py \
-            --url "$VOD_URL" \
-            --start "$START" \
-            --end "$END" \
-            --max-clips "$MAX_CLIPS" \
-            --creator "$CREATOR" \
-            --picks "$PICKS" \
-            --out out
+          python clip.py --url "$VOD_URL" --start "$START" --end "$END" \
+            --max-clips "$MAX_CLIPS" --creator "$CREATOR" --picks "$PICKS" --out out
+          python make_post.py --out out --creator "$CREATOR" --hashtags "$HASHTAGS"
+
+      - name: Publish to clips branch
+        if: steps.sec.outputs.done == 'false'
+        run: |
+          set -e
+          DAY=$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}
+          git config user.name "clip-bot"
+          git config user.email "clip-bot@users.noreply.github.com"
+          git worktree add -B clips /tmp/clips origin/clips 2>/dev/null || {
+            git worktree add --detach /tmp/clips
+            cd /tmp/clips && git checkout --orphan clips && git rm -rf . -q && cd -
+          }
+          mkdir -p "/tmp/clips/$DAY"
+          rm -rf /tmp/clips/latest && mkdir -p /tmp/clips/latest
+          cp out/post/* "/tmp/clips/$DAY/"
+          cp out/post/* /tmp/clips/latest/
+          cp out/transcript.txt "/tmp/clips/$DAY/"
+          cd /tmp/clips
+          # keep only the 10 newest day folders
+          ls -d 20*/ 2>/dev/null | sort | head -n -10 | xargs -r git rm -rq
+          git add -A
+          git commit -qm "clips $DAY"
+          git push -q origin clips
+
+      - name: Advance queue
+        if: steps.sec.outputs.done == 'false' && steps.sec.outputs.manual == 'false'
+        run: |
+          python next_section.py advance
+          git config user.name "clip-bot"
+          git config user.email "clip-bot@users.noreply.github.com"
+          git add state.json
+          git commit -qm "queue: next section"
+          git push -q origin HEAD:main
+
+      - name: Queue finished
+        if: steps.sec.outputs.done == 'true'
+        run: echo "::warning::All sections in sections.json are used. Add a new campaign's VODs."
 
       - name: Upload clips
+        if: steps.sec.outputs.done == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: clips-${{ github.run_number }}
           path: |
             out/*.mp4
+            out/post/manifest.json
             out/clips.csv
             out/transcript.txt
           retention-days: 14
