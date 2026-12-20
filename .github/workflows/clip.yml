@@ -1,6 +1,8 @@
 name: Make clips
 
 on:
+  schedule:
+    - cron: "45 3 * * *"   # 03:45 UTC daily, next section from sections.json (Girlies Cup)
   workflow_dispatch:
     inputs:
       vod_url:
@@ -76,8 +78,8 @@ jobs:
               echo "url=$IN_URL"
               echo "start=$IN_START"
               echo "end=$IN_END"
-              echo "creator=${IN_CREATOR:-Nogla}"
-              echo "hashtags=#fortnitecreative #uefn #fortnite #gaming"
+              echo "creator=${IN_CREATOR:-Girlies Cup}"
+              echo "hashtags=#GirliesCup #fortnite #fortnitecompetitive #gaming"
             } >> "$GITHUB_OUTPUT"
           else
             echo "manual=false" >> "$GITHUB_OUTPUT"
@@ -94,33 +96,30 @@ jobs:
           HASHTAGS: ${{ steps.sec.outputs.hashtags }}
           MAX_CLIPS: ${{ github.event.inputs.max_clips || '3' }}
           PICKS: ${{ github.event.inputs.picks }}
+          SEC_INDEX: ${{ steps.sec.outputs.index }}
         run: |
           python clip.py --url "$VOD_URL" --start "$START" --end "$END" \
             --max-clips "$MAX_CLIPS" --creator "$CREATOR" --picks "$PICKS" --out out
-          python make_post.py --out out --creator "$CREATOR" --hashtags "$HASHTAGS"
+          python make_post.py --out out --creator "$CREATOR" --hashtags "$HASHTAGS" --index "${SEC_INDEX:-0}"
 
-      - name: Publish to clips branch
+      - name: Publish to clips-vod branch
         if: steps.sec.outputs.done == 'false'
         run: |
           set -e
           DAY=$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}
           git config user.name "clip-bot"
           git config user.email "clip-bot@users.noreply.github.com"
-          git worktree add -B clips /tmp/clips origin/clips 2>/dev/null || {
-            git worktree add --detach /tmp/clips
-            cd /tmp/clips && git checkout --orphan clips && git rm -rf . -q && cd -
-          }
-          mkdir -p "/tmp/clips/$DAY"
-          rm -rf /tmp/clips/latest && mkdir -p /tmp/clips/latest
-          cp out/post/* "/tmp/clips/$DAY/"
-          cp out/post/* /tmp/clips/latest/
-          cp out/transcript.txt "/tmp/clips/$DAY/"
-          cd /tmp/clips
-          # keep only the 10 newest day folders
-          ls -d 20*/ 2>/dev/null | sort | head -n -10 | xargs -r git rm -rq
+          # Full-quality files are big: rebuild the branch fresh each run (only latest/).
+          git worktree add --detach /tmp/clipsvod
+          cd /tmp/clipsvod
+          git checkout --orphan clips-vod-new
+          git rm -rf . -q || true
+          mkdir -p latest
+          cp "$GITHUB_WORKSPACE"/out/post/* latest/
+          cp "$GITHUB_WORKSPACE"/out/transcript.txt latest/ || true
           git add -A
-          git commit -qm "clips $DAY"
-          git push -q origin clips
+          git commit -qm "stream clips $DAY"
+          git push -fq origin HEAD:clips-vod
 
       - name: Advance queue
         if: steps.sec.outputs.done == 'false' && steps.sec.outputs.manual == 'false'
@@ -130,6 +129,7 @@ jobs:
           git config user.email "clip-bot@users.noreply.github.com"
           git add state.json
           git commit -qm "queue: next section"
+          git pull -q --rebase origin main
           git push -q origin HEAD:main
 
       - name: Queue finished
