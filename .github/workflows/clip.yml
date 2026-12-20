@@ -2,7 +2,7 @@ name: Make clips
 
 on:
   schedule:
-    - cron: "7 18 * * *"   # every day 18:07 UTC, next section from sections.json
+    - cron: "30 3 * * *"   # every day 03:30 UTC = 3:30 AM Morocco, next section from sections.json
   workflow_dispatch:
     inputs:
       vod_url:
