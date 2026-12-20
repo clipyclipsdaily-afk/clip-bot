@@ -1,0 +1,75 @@
+name: mcoc-posts
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 03:30 UTC = 3:30 AM Morocco
+  workflow_dispatch:
+    inputs:
+      max_clips:
+        description: "How many posts to prepare"
+        default: "2"
+      only:
+        description: "Optional: comma separated source file names (test run, queue untouched)"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clips
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Make MCOC posts
+        env:
+          MAX_CLIPS: ${{ github.event.inputs.max_clips || '2' }}
+          ONLY: ${{ github.event.inputs.only || '' }}
+        run: python mcoc.py --max "$MAX_CLIPS" --only "$ONLY" --out out/post
+
+      - name: Publish to clips branch
+        run: |
+          git config user.name "clip-bot"
+          git config user.email "clip-bot@users.noreply.github.com"
+          DAY="$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}"
+          if git ls-remote --exit-code --heads origin clips >/dev/null 2>&1; then
+            git worktree add ../pub origin/clips
+            cd ../pub && git checkout -B clips
+          else
+            git worktree add --detach ../pub
+            cd ../pub && git checkout --orphan clips && git rm -rf . >/dev/null 2>&1 || true
+          fi
+          rm -rf latest && mkdir -p latest "$DAY"
+          cp "$GITHUB_WORKSPACE"/out/post/* latest/
+          cp "$GITHUB_WORKSPACE"/out/post/* "$DAY"/
+          ls -d 20*/ 2>/dev/null | sort -r | tail -n +11 | xargs -r rm -rf
+          git add -A
+          git commit -m "posts ${DAY}" || echo "nothing to publish"
+          git push origin clips
+
+      - name: Save queue progress
+        if: github.event.inputs.only == '' || github.event.inputs.only == null
+        run: |
+          git add mcoc_state.json
+          git commit -m "mcoc queue: $(python -c 'import json;print(len(json.load(open("mcoc_state.json"))["done"]))') done" || echo "no change"
+          git pull --rebase origin main && git push origin HEAD:main
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcoc-posts
+          path: out/post
+          retention-days: 7
