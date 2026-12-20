@@ -1,68 +1,54 @@
 #!/usr/bin/env python3
-"""Shrink rendered clips to upload size (under 3.8 MB) and write
-manifest.json with a ready caption for each clip.
+"""Prepare rendered stream clips for posting at full quality and write
+manifest.json with a ready title and caption for each clip.
 
-  python make_post.py --out out --creator Nogla --hashtags "#fortnitecreative #uefn"
+  python make_post.py --out out --creator "Girlies Cup" --hashtags "#GirliesCup #fortnite"
+
+Clips stay 1080x1920. The poster uploads big files in pieces, so nothing is
+shrunk. Titles come from the clip's hook, else from the rotating list in
+sections.json ("titles").
 """
 import argparse
 import csv
 import json
 import os
-import subprocess
+import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-
-LIMIT = 3.7 * 1024 * 1024  # bytes, under the 3.8 MB upload cap
-
-
-def duration(p):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "default=nw=1:nk=1", str(p)],
-                         capture_output=True, text=True, check=True).stdout
-    return float(out.strip())
-
-
-def shrink(src, dst):
-    dur = duration(src)
-    factor = 0.92
-    for _ in range(4):
-        total = LIMIT * 8 / dur * factor
-        v = max(300_000, int(total - 96_000))
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src),
-                        "-vf", "scale=720:1280", "-c:v", "libx264", "-preset", "medium",
-                        "-b:v", str(v), "-maxrate", str(int(v * 1.15)), "-bufsize", str(v * 2),
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
-                        "-movflags", "+faststart", str(dst)], check=True)
-        if dst.stat().st_size <= LIMIT:
-            return
-        factor *= 0.85
-    raise SystemExit(f"Could not shrink {src.name} under the limit")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="out")
-    ap.add_argument("--creator", default="Nogla")
-    ap.add_argument("--hashtags", default="#fortnitecreative #uefn #fortnite #gaming")
+    ap.add_argument("--creator", default="")
+    ap.add_argument("--hashtags", default="")
+    ap.add_argument("--sections", default="sections.json")
+    ap.add_argument("--index", type=int, default=0, help="section index, picks the title rotation")
     a = ap.parse_args()
 
+    cfg = json.loads(Path(a.sections).read_text()) if Path(a.sections).exists() else {}
+    titles = cfg.get("titles") or [f"{a.creator} did NOT expect this"]
     out = Path(a.out)
     post = out / "post"
     post.mkdir(parents=True, exist_ok=True)
     rows = list(csv.DictReader(open(out / "clips.csv", encoding="utf-8")))
-    tag = "#" + a.creator.lower()
+    tag = "#" + re.sub(r"[^a-z0-9]", "", a.creator.lower()) if a.creator else ""
     items = []
-    for r in rows:
+    for n, r in enumerate(rows):
         src = out / r["file"]
         dst = post / r["file"]
-        shrink(src, dst)
+        shutil.copyfile(src, dst)
         hook = (r.get("hook") or "").strip()
-        title = hook if hook else f"{a.creator} did NOT expect this \U0001F602"
-        caption = f"{title} | clip from {a.creator}'s stream {tag} {a.hashtags}"
+        title = hook if hook else titles[(a.index * 3 + n) % len(titles)]
+        tags = a.hashtags if tag.lower() in a.hashtags.lower() else f"{tag} {a.hashtags}".strip()
+        caption = f"{title} | {a.creator} {tags}".strip()
         items.append({
             "file": r["file"],
             "bytes": dst.stat().st_size,
+            "platforms": ["youtube", "tiktok"],
             "title": title[:95],
+            "youtube_title": f"{title[:90]} #shorts",
             "caption": caption,
             "vod_start": r["vod_start"],
             "vod_end": r["vod_end"],
@@ -72,6 +58,9 @@ def main():
     manifest = {
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "run_id": os.environ.get("GITHUB_RUN_ID", "local"),
+        "campaign": cfg.get("campaign", ""),
+        "campaign_url": cfg.get("campaign_url", ""),
+        "rules": cfg.get("rules", ""),
         "creator": a.creator,
         "clips": items,
     }
