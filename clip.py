@@ -219,13 +219,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     words = [w for s in segs for w in s["words"] if w["e"] > start and w["s"] < end]
     for i in range(0, len(words), words_per_line):
         grp = words[i:i + words_per_line]
-        s = grp[0]["s"] - start
-        e = grp[-1]["e"] - start
+        g_end = grp[-1]["e"] - start
         if i + words_per_line < len(words):
-            e = min(max(e, s + 0.25), words[i + words_per_line]["s"] - start)
-        text = " ".join(ass_escape(w["w"]) for w in grp).upper()
-        text = re.sub(r"\s+([,.!?])", r"\1", text)
-        lines.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{text}")
+            g_end = min(max(g_end, grp[0]["s"] - start + 0.25), words[i + words_per_line]["s"] - start)
+        for j, w in enumerate(grp):
+            # Spoken word lights up yellow, the rest of the line stays white.
+            s = max(0.0, w["s"] - start)
+            e = grp[j + 1]["s"] - start if j + 1 < len(grp) else g_end
+            if e <= s:
+                continue
+            parts = [("{\\c&H00E5FF&}" + ass_escape(x["w"]).upper() + "{\\c&HFFFFFF&}")
+                     if k == j else ass_escape(x["w"]).upper() for k, x in enumerate(grp)]
+            text = re.sub(r"\s+([,.!?])", r"\1", " ".join(parts))
+            lines.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{text}")
     if hook:
         lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(min(4.0, end - start))},"
                      f"Hook,,0,0,0,,{ass_escape(hook).upper()}")
