@@ -18,6 +18,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+def campaign_for(allcfg, index, creator):
+    """Campaign settings for this section (per-section "campaign" key), else the default."""
+    camps = allcfg.get("campaigns") or {}
+    secs = allcfg.get("sections") or []
+    key = None
+    if 0 <= index < len(secs):
+        sec = secs[index]
+        if not creator or sec.get("creator", "").lower() == creator.lower():
+            key = sec.get("campaign")
+    key = key or allcfg.get("default_campaign")
+    return camps.get(key, allcfg)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="out")
@@ -27,7 +40,8 @@ def main():
     ap.add_argument("--index", type=int, default=0, help="section index, picks the title rotation")
     a = ap.parse_args()
 
-    cfg = json.loads(Path(a.sections).read_text()) if Path(a.sections).exists() else {}
+    allcfg = json.loads(Path(a.sections).read_text()) if Path(a.sections).exists() else {}
+    cfg = campaign_for(allcfg, a.index, a.creator)
     titles = cfg.get("titles") or [f"{a.creator} did NOT expect this"]
     out = Path(a.out)
     post = out / "post"
