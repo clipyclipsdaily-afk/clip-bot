@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-MAX_BYTES = int(3.6 * 1024 * 1024)
+MAX_BYTES = 60 * 1024 * 1024  # GitHub raw serves files up to 100 MB
 UA = {"User-Agent": "Mozilla/5.0 (clip-bot)"}
 
 
@@ -68,23 +68,20 @@ def render(src, dst, hook, dur, workdir):
         ass = os.path.join(workdir, "hook.ass")
         write_hook_ass(ass, hook, min(5.0, dur))
         vf += f",subtitles={ass}"
-    audio_k = 96
-    total_k = MAX_BYTES * 8 / 1000 / dur * 0.94
-    vk = int(total_k - audio_k)
-    size = "720:1280" if vk >= 650 else "540:960"
-    for _ in range(6):
+    # Full quality 1080x1920. The poster uploads it in pieces, so no size squeeze.
+    size = "1080:1920"
+    for crf in (22, 25, 28):
         cmd = ["ffmpeg", "-v", "error", "-y", "-i", src,
-               "-vf", f"{vf},scale={size}:flags=lanczos,fps=30",
+               "-vf", f"{vf},fps=30",
                "-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-pix_fmt", "yuv420p",
-               "-b:v", f"{vk}k", "-maxrate", f"{int(vk * 1.3)}k", "-bufsize", f"{vk * 2}k",
-               "-c:a", "aac", "-b:a", f"{audio_k}k", "-ar", "48000", "-ac", "2",
+               "-crf", str(crf), "-maxrate", "6M", "-bufsize", "12M",
+               "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
                "-movflags", "+faststart", dst]
         subprocess.run(cmd, check=True)
         b = os.path.getsize(dst)
         if b <= MAX_BYTES:
             return b, size
-        vk = int(vk * 0.85)
-    raise RuntimeError(f"could not shrink {dst} under limit")
+    raise RuntimeError(f"could not fit {dst} under limit")
 
 
 def humanize(name):
