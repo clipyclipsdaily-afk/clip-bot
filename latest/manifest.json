@@ -1,0 +1,37 @@
+{
+  "created": "2026-12-26T04:12:50+00:00",
+  "run_id": "51894979200",
+  "campaign": "Marvel Contest of Champions (BloxClips)",
+  "rules": "English. Approved footage only. Caption must name MCOC and use #mcoc. Never tag @marvelchampions. Submit link within 30 minutes of posting.",
+  "queue_left": 4,
+  "clips": [
+    {
+      "file": "mcoc_01.mp4",
+      "bytes": 16928643,
+      "seconds": 28.0,
+      "resolution": "1080:1920",
+      "platforms": [
+        "tiktok"
+      ],
+      "title": "3 Marvel characters you didn't know were playable in MCOC",
+      "youtube_title": "3 Marvel characters you didn't know were playable in MCOC #shorts",
+      "caption": "3 Marvel characters you didn't know were playable in MCOC #mcoc #marvelcontestofchampions #marvel #gaming #mobilegaming",
+      "hook": "",
+      "source": "MCOC_Unique_Characters.mp4"
+    },
+    {
+      "file": "mcoc_02.mp4",
+      "bytes": 6564658,
+      "seconds": 23.1,
+      "resolution": "1080:1920",
+      "platforms": [
+        "tiktok"
+      ],
+      "title": "Me after learning 7-Star Doctor Doom is in MCOC",
+      "youtube_title": "Me after learning 7-Star Doctor Doom is in MCOC #shorts",
+      "caption": "Me after learning 7-Star Doctor Doom is in MCOC #mcoc #marvelcontestofchampions #marvel #gaming #mobilegaming",
+      "hook": "",
+      "source": "MemeAngle_Video3_MCOCChannel.mp4"
+    }
+  ]
+}
