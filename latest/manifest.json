@@ -1,0 +1,52 @@
+{
+  "created": "2026-12-31T04:43:17+00:00",
+  "run_id": "52902598654",
+  "campaign": "$10,000 Girlies Cup Clipping Campaign (Reach / Content Rewards)",
+  "campaign_url": "https://contentrewards.com/c/campaigns/c738ec68-3846-448c-8042-de5cae33cc4a",
+  "rules": "Footage only from approved Girlies Cup streamers or the official Fortnite broadcast. Girlies Cup must be the main focus; first seconds must show cup gameplay or an approved streamer. No logos, no negative or drama framing, no AI content. Caption must include #GirliesCup. Submit within 30 minutes.",
+  "creator": "Girlies Cup",
+  "clips": [
+    {
+      "file": "clip_01.mp4",
+      "bytes": 3214279,
+      "platforms": [
+        "youtube",
+        "tiktok"
+      ],
+      "title": "She really pulled this off in the Girlies Cup",
+      "youtube_title": "She really pulled this off in the Girlies Cup #shorts",
+      "caption": "She really pulled this off in the Girlies Cup | Girlies Cup #GirliesCup #fortnite #fortnitecompetitive #gaming",
+      "vod_start": "00:40:00.000",
+      "vod_end": "00:40:12.320",
+      "transcript": "Oh, hello. I was muted in discord. I apologize. You guys heard me. Yeah, I should have probably told you, Liz, that everyone on the broadcast could hear you. We could not. But I was too polite."
+    },
+    {
+      "file": "clip_02.mp4",
+      "bytes": 21059928,
+      "platforms": [
+        "youtube",
+        "tiktok"
+      ],
+      "title": "The Girlies Cup got intense here",
+      "youtube_title": "The Girlies Cup got intense here #shorts",
+      "caption": "The Girlies Cup got intense here | Girlies Cup #GirliesCup #fortnite #fortnitecompetitive #gaming",
+      "vod_start": "00:51:13.420",
+      "vod_end": "00:51:41.820",
+      "transcript": "taking fights too early and too rapidly one after the other. Lease yourself in a spot to get third partied in four days. Won't even get a chance to look the other way here. Let's look at and it's also continue to be a little bit more on the aggressive front here, mom, veggie, fishy and bots, though."
+    },
+    {
+      "file": "clip_03.mp4",
+      "bytes": 35954719,
+      "platforms": [
+        "youtube",
+        "tiktok"
+      ],
+      "title": "How did she survive this? (Girlies Cup)",
+      "youtube_title": "How did she survive this? (Girlies Cup) #shorts",
+      "caption": "How did she survive this? (Girlies Cup) | Girlies Cup #GirliesCup #fortnite #fortnitecompetitive #gaming",
+      "vod_start": "01:04:41.660",
+      "vod_end": "01:05:10.420",
+      "transcript": "barely any shields, just trying to live out seeing if she can get a squeeze out one more placing or two. But Q-Tricks has been clutch in situations like this before and is now just going to space out from all of the engagements and see again if she can get more points. Smart of her though, she made "
+    }
+  ]
+}
